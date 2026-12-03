@@ -11,7 +11,10 @@ func ReadFileAsLines(path string) ([]string, error) {
 		return nil, err
 	}
 
-	return strings.Split(string(data), "\n"), nil
+	// Normalize Windows (\r\n) line endings so output is the same on Windows and Linux.
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+
+	return strings.Split(text, "\n"), nil
 }
 
 func ReadFileAsString(path string) (string, error) {
