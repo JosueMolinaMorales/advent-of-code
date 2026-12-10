@@ -11,7 +11,7 @@ import (
 )
 
 func Day10() {
-	fmt.Println("2026 Day 10 Part 1:", day10Part1("inputs/day_10/test.txt"))
+	fmt.Println("2026 Day 10 Part 1:", day10Part1("inputs/day_10/input.txt"))
 	fmt.Println("2026 Day 10 Part 2:", day10Part2("inputs/day_10/input.txt"))
 }
 
@@ -25,17 +25,78 @@ const (
 )
 
 func day10Part1(path string) int {
+	// Create grid
+	grids, robotsPerGrid := day10CreateGrids(path)
+
+	sums := []int{}
+	for gridIdx, grid := range grids {
+		robots := robotsPerGrid[gridIdx]
+		count := 0
+		// For every robot do BFS to nearest Shelter (S)
+		for _, robot := range robots {
+			// Set up queue and add the first robot
+			count += day10Bfs(robot, grid)
+		}
+		sums = append(sums, count)
+	}
+
+	res := 1
+
+	for _, sum := range sums {
+		res *= sum
+	}
+
+	return res
+}
+
+func day10Part2(path string) int {
+	grids, robotsPerGrid := day10CreateGrids(path)
+
+	return 0
+}
+
+func day10Bfs(robot types.Point, grid [][]Day10Cell) int {
+	queue := dsa.NewQueue[Day10Data]()
+	queue.Enqueue(Day10Data{robot, 0})
+
+	visited := map[types.Point]bool{}
+
+	for queue.Size() > 0 {
+		cur := queue.Dequeue()
+		curPoint := cur.point
+		// Check if its a Shelter
+		if grid[curPoint.Row][curPoint.Col] == Shelter {
+			return cur.dist
+		}
+
+		// Visit neighbors
+		for _, n := range day10FindNeighbors(curPoint, grid) {
+			// If we have not visited this neighbor, go to it
+			if _, ok := visited[n]; ok {
+				// We've been here before
+				continue
+			}
+
+			visited[n] = true
+			queue.Enqueue(Day10Data{types.NewPoint(n.Row, n.Col), cur.dist + 1})
+		}
+	}
+
+	return 0
+}
+
+func day10CreateGrids(path string) ([][][]Day10Cell, [][]types.Point) {
 	input, err := io.ReadFileAsString(path)
 	if err != nil {
 		log.Fatalf("ERROR: 2026 Day 10 Part 1: %s", err)
 	}
 
 	grids := [][][]Day10Cell{}
-	robotsPerGrid := [][][]int{}
+	robotsPerGrid := [][]types.Point{}
 
-	for _, rawGrid := range strings.Split(input, "\n\n") {
+	for _, rawGrid := range strings.Split(input, "\n\r") {
 		grid := [][]Day10Cell{}
-		robots := [][]int{}
+		robots := []types.Point{}
 		for i, line := range strings.Split(rawGrid, "\n") {
 			row := []Day10Cell{}
 			for j, cell := range strings.Split(line, "") {
@@ -44,7 +105,7 @@ func day10Part1(path string) int {
 				}
 				if cell == string(Robot) {
 					row = append(row, Robot)
-					robots = append(robots, []int{i, j})
+					robots = append(robots, types.NewPoint(i, j))
 				}
 				if cell == string(Shelter) {
 					row = append(row, Shelter)
@@ -59,44 +120,7 @@ func day10Part1(path string) int {
 		grids = append(grids, grid)
 	}
 
-	// For every grid, Find every robot (@) then we need to do bfs to find the closest reachable Shelter (S)
-	for gridIdx, grid := range grids {
-		robots := robotsPerGrid[gridIdx]
-
-		// For every robot do BFS to nearest Shelter (S)
-		for _, robot := range robots {
-			fmt.Printf("Looking at robot %v\n", robot)
-			// Set up queue and add the first robot
-			queue := dsa.NewQueue[Day10Data]()
-			queue.Enqueue(Day10Data{types.NewPoint(robot[0], robot[1]), 0})
-
-			visited := map[types.Point]bool{}
-
-			for queue.Size() > 0 {
-				cur := queue.Dequeue()
-				curPoint := cur.point
-				// Check if its a Shelter
-				if grid[curPoint.Row][curPoint.Col] == Shelter {
-					fmt.Println("Found Shelter! Took", cur.dist, "steps")
-				}
-
-				// Visit neighbors
-				for _, n := range day10FindNeighbors(curPoint, grid) {
-					// If we have not visited this neighbor, go to it
-					if _, ok := visited[n]; ok {
-						// We've been here before
-						continue
-					}
-
-					visited[n] = true
-					queue.Enqueue(Day10Data{types.NewPoint(n.Row, n.Col), cur.dist + 1})
-				}
-			}
-		}
-
-	}
-
-	return 0
+	return grids, robotsPerGrid
 }
 
 func day10FindNeighbors(p types.Point, grid [][]Day10Cell) []types.Point {
@@ -113,8 +137,8 @@ func day10FindNeighbors(p types.Point, grid [][]Day10Cell) []types.Point {
 		if dx < 0 && dx >= len(grid) && dy < 0 && dy >= len(grid[dx]) {
 			continue
 		}
-		// Can only move there if point is .
-		if grid[dx][dy] != Path {
+		// Can only move there if point is . or S
+		if grid[dx][dy] != Path && grid[dx][dy] != Shelter {
 			continue
 		}
 		n = append(n, types.NewPoint(dx, dy))
@@ -138,14 +162,4 @@ func day10PrintGrids(grids [][][]Day10Cell) {
 		}
 		fmt.Println("======================")
 	}
-}
-
-func day10Part2(path string) int {
-	input, err := io.ReadFileAsLines(path)
-	if err != nil {
-		log.Fatalf("ERROR: 2026 Day 10 Part 2: %s", err)
-	}
-	_ = input
-
-	return 0
 }
