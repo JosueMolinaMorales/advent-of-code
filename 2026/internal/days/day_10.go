@@ -3,7 +3,7 @@ package days
 import (
 	"fmt"
 	"log"
-	"math"
+	"strconv"
 	"strings"
 
 	"github.com/JosueMolinaMorales/aoc/2026/internal/util/dsa"
@@ -12,7 +12,7 @@ import (
 )
 
 func Day10() {
-	// fmt.Println("2026 Day 10 Part 1:", day10Part1("inputs/day_10/input.txt"))
+	fmt.Println("2026 Day 10 Part 1:", day10Part1("inputs/day_10/input.txt"))
 	fmt.Println("2026 Day 10 Part 2:", day10Part2("inputs/day_10/input.txt"))
 }
 
@@ -31,23 +31,15 @@ func day10Part1(path string) int {
 
 	sums := []int{}
 	for gridIdx, grid := range grids {
-		robots := robotsPerGrid[gridIdx]
 		count := 0
 		// For every robot do BFS to nearest Shelter (S)
-		for _, robot := range robots {
-			// Set up queue and add the first robot
+		for _, robot := range robotsPerGrid[gridIdx] {
 			count += day10Bfs(robot, grid)
 		}
 		sums = append(sums, count)
 	}
 
-	res := 1
-
-	for _, sum := range sums {
-		res *= sum
-	}
-
-	return res
+	return day10Product(sums)
 }
 
 func day10Part2(path string) int {
@@ -55,32 +47,27 @@ func day10Part2(path string) int {
 
 	// we need to move all the robots in a grid at the same time and get them to shelters
 	// Find shortest path for this
-
-	// For every iteration we will have 4 moves we can make, U, D, L, R
-	// We need to keep track of the Path so far
 	sums := []int{}
 	for i, grid := range grids {
-		robots := robotsPerGrid[i]
-		res := day10Part2Bfs(robots, grid)
-		sums = append(sums, res)
-		fmt.Printf("Grid %d got score of %d\n", i+1, res)
+		sums = append(sums, day10Part2Bfs(robotsPerGrid[i], grid))
 	}
 
+	return day10Product(sums)
+}
+
+// day10Product multiplies every value in sums together.
+func day10Product(sums []int) int {
 	res := 1
 	for _, sum := range sums {
 		res *= sum
 	}
-
-	// 656877600: too high
-
 	return res
 }
 
 type Day10Part2Data struct {
-	path           int
-	robotPositions []types.Point
-	direction      Day10Direction
-	minDist        int
+	path           int           // moves made so far
+	robotPositions []types.Point // where every robot is
+	minDist        int           // fewest moves still needed: the farthest robot's distance to a shelter
 }
 
 func day10HaveRobotsMoved(newPos []types.Point, oldPos []types.Point) bool {
@@ -93,29 +80,36 @@ func day10HaveRobotsMoved(newPos []types.Point, oldPos []types.Point) bool {
 	return false
 }
 
+// day10Part2Bfs returns the fewest broadcast moves that get every robot onto a
+// shelter at the same time. It's an A* search: the heap pops the state with the
+// smallest path + minDist first.
 func day10Part2Bfs(robots []types.Point, grid [][]Day10Cell) int {
+	// How far is every cell from the nearest Shelter? This never changes, so work it out once
+	shelterDists := day10ShelterDistances(grid)
+
 	queue := dsa.NewMinHeap(func(a Day10Part2Data, b Day10Part2Data) bool {
 		return a.minDist+a.path < b.minDist+b.path
 	})
 	queue.PushItem(Day10Part2Data{
 		path:           0,
 		robotPositions: robots,
-		direction:      Up,
-		minDist:        math.MaxInt,
+		minDist:        day10MaxDist(robots, shelterDists),
 	})
 
 	// Visited, since the path is growing every time, we cant look at path
-	// we need to keep an eye on where our robots are
-	// if all three robots land on the same spot and we've seen  them in this spot before about to go in the same direction, theres no
-	// need to follow this path again
-	visited := map[string]int{}
+	// we need to keep an eye on where our robots are. visited saves the fewest
+	// moves we've found to get the robots into these positions
+	visited := map[string]int{day10BuildVisitedKey(robots): 0}
 	for queue.Len() > 0 {
 		cur := queue.PopItem()
-		// fmt.Println("Looking at current state: ", cur)
+
+		// If we've since found a shorter way to these positions, this entry is out of date
+		if cur.path > visited[day10BuildVisitedKey(cur.robotPositions)] {
+			continue
+		}
 
 		// Check if all of the robots are on a shelter
 		if day10AreRobotsOnShelters(cur.robotPositions, grid) {
-			// fmt.Println("All robots are on a shelter! took : ", cur.path)
 			return cur.path
 		}
 
@@ -125,51 +119,94 @@ func day10Part2Bfs(robots []types.Point, grid [][]Day10Cell) int {
 			newRobotPos := day10MoveRobots(cur.robotPositions, d, grid)
 			// If none of the robots have moved, this is a waste of a move, continue
 			if !day10HaveRobotsMoved(newRobotPos, cur.robotPositions) {
-				// fmt.Println("--> Robots didnt move, pruning path")
 				continue
 			}
 
-			// Check if we've already seen this
+			// Check if we've already seen these robots in these positions in as few moves
 			key := day10BuildVisitedKey(newRobotPos)
 			newPathLen := cur.path + 1
 			if oldPathLen, ok := visited[key]; ok && oldPathLen <= newPathLen {
-				// We've already seen these robots in these positions facing this direction
 				continue
 			}
 			visited[key] = newPathLen
 
-			// How far are we away from the Shelter?
-			maxDist := 0
-			for _, r := range newRobotPos {
-				maxDist = max(maxDist, day10Bfs(r, grid))
-			}
-
 			queue.PushItem(Day10Part2Data{
-				path:           cur.path + 1,
+				path:           newPathLen,
 				robotPositions: newRobotPos,
-				direction:      d,
-				minDist:        maxDist,
+				minDist:        day10MaxDist(newRobotPos, shelterDists),
 			})
 		}
-
 	}
+
+	log.Fatalf("ERROR: 2026 Day 10 Part 2: no way to get every robot onto a shelter")
 	return 0
 }
 
+// day10MaxDist returns how far the farthest robot is from a shelter. Every
+// move takes each robot at most one step closer, so the group needs at least
+// this many more moves.
+func day10MaxDist(robots []types.Point, shelterDists [][]int) int {
+	maxDist := 0
+	for _, r := range robots {
+		maxDist = max(maxDist, shelterDists[r.Row][r.Col])
+	}
+	return maxDist
+}
+
+// day10ShelterDistances returns every cell's distance to its nearest shelter,
+// or -1 if no shelter can be reached. It's one BFS that starts from every
+// shelter at once.
+func day10ShelterDistances(grid [][]Day10Cell) [][]int {
+	dists := make([][]int, len(grid))
+	queue := dsa.NewQueue[types.Point]()
+	for i, row := range grid {
+		dists[i] = make([]int, len(row))
+		for j, cell := range row {
+			dists[i][j] = -1
+			if cell == Shelter {
+				dists[i][j] = 0
+				queue.Enqueue(types.NewPoint(i, j))
+			}
+		}
+	}
+
+	for queue.Size() > 0 {
+		cur := queue.Dequeue()
+		// Visit neighbors
+		for _, d := range directions {
+			n, ok := day10FindNeighbor(cur, d, grid)
+			if !ok || dists[n.Row][n.Col] != -1 {
+				continue
+			}
+			dists[n.Row][n.Col] = dists[cur.Row][cur.Col] + 1
+			queue.Enqueue(n)
+		}
+	}
+
+	return dists
+}
+
+// day10BuildVisitedKey turns the robot positions into a map key, such as "1,1;1,7;".
 func day10BuildVisitedKey(robotPositions []types.Point) string {
-	return fmt.Sprintf("%v-%s", robotPositions)
+	var sb strings.Builder
+	for _, r := range robotPositions {
+		sb.WriteString(strconv.Itoa(r.Row))
+		sb.WriteByte(',')
+		sb.WriteString(strconv.Itoa(r.Col))
+		sb.WriteByte(';')
+	}
+	return sb.String()
 }
 
 func day10MoveRobots(robots []types.Point, nextMove Day10Direction, grid [][]Day10Cell) []types.Point {
-	newPositions := []types.Point{}
+	newPositions := make([]types.Point, len(robots))
 	d := directions[nextMove]
-	for _, r := range robots {
-		p, canMove := day10FindNeighbor(r, d, grid)
-		if !canMove {
-			// Keep positions same
-			newPositions = append(newPositions, r)
+	for i, r := range robots {
+		if p, canMove := day10FindNeighbor(r, d, grid); canMove {
+			newPositions[i] = p
 		} else {
-			newPositions = append(newPositions, p)
+			// Keep positions same
+			newPositions[i] = r
 		}
 	}
 	return newPositions
@@ -177,75 +214,71 @@ func day10MoveRobots(robots []types.Point, nextMove Day10Direction, grid [][]Day
 
 func day10AreRobotsOnShelters(robots []types.Point, grid [][]Day10Cell) bool {
 	for _, r := range robots {
-		if grid[r.Row][r.Col] != "S" {
+		if grid[r.Row][r.Col] != Shelter {
 			return false
 		}
 	}
 	return true
 }
 
+// day10Bfs returns how many moves one robot needs to reach its nearest shelter.
 func day10Bfs(robot types.Point, grid [][]Day10Cell) int {
 	queue := dsa.NewQueue[Day10Data]()
-	queue.Enqueue(Day10Data{robot, []Day10Direction{}})
+	queue.Enqueue(Day10Data{robot, 0})
 
-	visited := map[types.Point]bool{}
+	visited := map[types.Point]bool{robot: true}
 
 	for queue.Size() > 0 {
 		cur := queue.Dequeue()
-		curPoint := cur.point
 		// Check if its a Shelter
-		if grid[curPoint.Row][curPoint.Col] == Shelter {
-			return len(cur.path)
+		if grid[cur.point.Row][cur.point.Col] == Shelter {
+			return cur.dist
 		}
 
 		// Visit neighbors
-		for p, d := range directions {
-			n, ok := day10FindNeighbor(curPoint, d, grid)
-			if !ok {
-				continue
-			}
+		for _, d := range directions {
+			n, ok := day10FindNeighbor(cur.point, d, grid)
 			// If we have not visited this neighbor, go to it
-			if _, ok := visited[n]; ok {
-				// We've been here before
+			if !ok || visited[n] {
 				continue
 			}
 
 			visited[n] = true
-			queue.Enqueue(Day10Data{types.NewPoint(n.Row, n.Col), append(cur.path, p)})
+			queue.Enqueue(Day10Data{n, cur.dist + 1})
 		}
 	}
 
 	return 0
 }
 
+// day10CreateGrids reads every region (separated by blank lines) into a grid,
+// along with where the robots in it start.
 func day10CreateGrids(path string) ([][][]Day10Cell, [][]types.Point) {
 	input, err := io.ReadFileAsString(path)
 	if err != nil {
-		log.Fatalf("ERROR: 2026 Day 10 Part 1: %s", err)
+		log.Fatalf("ERROR: 2026 Day 10: %s", err)
 	}
+	// Windows line endings would stop the blank-line split from working
+	input = strings.TrimSpace(strings.ReplaceAll(input, "\r\n", "\n"))
 
 	grids := [][][]Day10Cell{}
 	robotsPerGrid := [][]types.Point{}
 
-	for _, rawGrid := range strings.Split(input, "\n\r") {
+	for _, rawGrid := range strings.Split(input, "\n\n") {
 		grid := [][]Day10Cell{}
 		robots := []types.Point{}
 		for i, line := range strings.Split(rawGrid, "\n") {
 			row := []Day10Cell{}
-			for j, cell := range strings.Split(line, "") {
-				if cell == string(Wall) {
-					row = append(row, Wall)
-				}
-				if cell == string(Robot) {
-					row = append(row, Robot)
+			for j, ch := range line {
+				cell := Day10Cell(ch)
+				switch cell {
+				case Wall, Shelter, Path:
+				case Robot:
 					robots = append(robots, types.NewPoint(i, j))
+				default:
+					log.Fatalf("ERROR: 2026 Day 10: unknown cell %q", ch)
 				}
-				if cell == string(Shelter) {
-					row = append(row, Shelter)
-				}
-				if cell == string(Path) {
-					row = append(row, Path)
-				}
+				row = append(row, cell)
 			}
 			grid = append(grid, row)
 		}
@@ -258,12 +291,12 @@ func day10CreateGrids(path string) ([][][]Day10Cell, [][]types.Point) {
 
 func day10FindNeighbor(p types.Point, d []int, grid [][]Day10Cell) (types.Point, bool) {
 	dx, dy := p.Row+d[0], p.Col+d[1]
-	if dx < 0 && dx >= len(grid) && dy < 0 && dy >= len(grid[dx]) {
-		return types.NewPoint(0, 0), false
+	if dx < 0 || dx >= len(grid) || dy < 0 || dy >= len(grid[dx]) {
+		return types.Point{}, false
 	}
-	// Can only move there if point is . or S
-	if grid[dx][dy] != Path && grid[dx][dy] != Shelter && grid[dx][dy] != Robot {
-		return types.NewPoint(0, 0), false
+	// Can only move there if point is . or S (a robot's starting spot is a path too)
+	if grid[dx][dy] == Wall {
+		return types.Point{}, false
 	}
 
 	return types.NewPoint(dx, dy), true
@@ -287,7 +320,7 @@ const (
 
 type Day10Data struct {
 	point types.Point
-	path  []Day10Direction
+	dist  int // moves from the robot's start
 }
 
 func day10PrintGrids(grids [][][]Day10Cell) {
