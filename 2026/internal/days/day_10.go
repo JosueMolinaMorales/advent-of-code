@@ -11,7 +11,7 @@ import (
 )
 
 func Day10() {
-	fmt.Println("2026 Day 10 Part 1:", day10Part1("inputs/day_10/input.txt"))
+	fmt.Println("2026 Day 10 Part 1:", day10Part1("inputs/day_10/test.txt"))
 	fmt.Println("2026 Day 10 Part 2:", day10Part2("inputs/day_10/input.txt"))
 }
 
@@ -52,12 +52,50 @@ func day10Part1(path string) int {
 func day10Part2(path string) int {
 	grids, robotsPerGrid := day10CreateGrids(path)
 
+	// For testing only worry about first grid and set of robots
+	grid := grids[0]
+	robots := robotsPerGrid[0]
+
+	_ = grid
+	_ = robots
+
+	// we need to move all the robots in a grid at the same time and get them to shelters
+	// Find shortest path for this
+
+	// For every iteration we will have 4 moves we can make, U, D, L, R
+	// We need to keep track of the Path so far
+
+	// First thought, try every path
+
 	return 0
+}
+
+func day10Part2Bfs(robots []types.Point, grid [][]string) {
+	queue := dsa.NewQueue[Day10Data]()
+	queue.Enqueue(Day10Data{types.NewPoint(0, 0), []Day10Direction{}})
+
+	for queue.Size() > 0 {
+		curPath := queue.Dequeue().path
+
+		// Check if all of the robots are on a shelter
+		if day10AreRobotsOnShelters(robots, grid) {
+			fmt.Println("All robots are on a shelter! took : ", len(curPath))
+		}
+	}
+}
+
+func day10AreRobotsOnShelters(robots []types.Point, grid [][]string) bool {
+	for _, r := range robots {
+		if grid[r.Row][r.Col] != "S" {
+			return false
+		}
+	}
+	return true
 }
 
 func day10Bfs(robot types.Point, grid [][]Day10Cell) int {
 	queue := dsa.NewQueue[Day10Data]()
-	queue.Enqueue(Day10Data{robot, 0})
+	queue.Enqueue(Day10Data{robot, []Day10Direction{}})
 
 	visited := map[types.Point]bool{}
 
@@ -66,11 +104,16 @@ func day10Bfs(robot types.Point, grid [][]Day10Cell) int {
 		curPoint := cur.point
 		// Check if its a Shelter
 		if grid[curPoint.Row][curPoint.Col] == Shelter {
-			return cur.dist
+			return len(cur.path)
 		}
 
 		// Visit neighbors
-		for _, n := range day10FindNeighbors(curPoint, grid) {
+		for p, d := range directions {
+			n, ok := day10FindNeighbor(curPoint, d, grid)
+			fmt.Println("Checkign neighbor", n)
+			if !ok {
+				continue
+			}
 			// If we have not visited this neighbor, go to it
 			if _, ok := visited[n]; ok {
 				// We've been here before
@@ -78,7 +121,7 @@ func day10Bfs(robot types.Point, grid [][]Day10Cell) int {
 			}
 
 			visited[n] = true
-			queue.Enqueue(Day10Data{types.NewPoint(n.Row, n.Col), cur.dist + 1})
+			queue.Enqueue(Day10Data{types.NewPoint(n.Row, n.Col), append(cur.path, p)})
 		}
 	}
 
@@ -94,7 +137,7 @@ func day10CreateGrids(path string) ([][][]Day10Cell, [][]types.Point) {
 	grids := [][][]Day10Cell{}
 	robotsPerGrid := [][]types.Point{}
 
-	for _, rawGrid := range strings.Split(input, "\n\r") {
+	for _, rawGrid := range strings.Split(input, "\n\n") {
 		grid := [][]Day10Cell{}
 		robots := []types.Point{}
 		for i, line := range strings.Split(rawGrid, "\n") {
@@ -123,33 +166,38 @@ func day10CreateGrids(path string) ([][][]Day10Cell, [][]types.Point) {
 	return grids, robotsPerGrid
 }
 
-func day10FindNeighbors(p types.Point, grid [][]Day10Cell) []types.Point {
-	directions := map[string][]int{
-		"down":  {-1, 0},
-		"up":    {1, 0},
-		"right": {0, 1},
-		"left":  {0, -1},
+func day10FindNeighbor(p types.Point, d []int, grid [][]Day10Cell) (types.Point, bool) {
+	dx, dy := p.Row+d[0], p.Col+d[1]
+	if dx < 0 && dx >= len(grid) && dy < 0 && dy >= len(grid[dx]) {
+		return types.NewPoint(0, 0), false
+	}
+	// Can only move there if point is . or S
+	if grid[dx][dy] != Path && grid[dx][dy] != Shelter {
+		return types.NewPoint(0, 0), false
 	}
 
-	n := []types.Point{}
-	for _, dir := range directions {
-		dx, dy := p.Row+dir[0], p.Col+dir[1]
-		if dx < 0 && dx >= len(grid) && dy < 0 && dy >= len(grid[dx]) {
-			continue
-		}
-		// Can only move there if point is . or S
-		if grid[dx][dy] != Path && grid[dx][dy] != Shelter {
-			continue
-		}
-		n = append(n, types.NewPoint(dx, dy))
-	}
-
-	return n
+	return types.NewPoint(dx, dy), true
 }
+
+var directions = map[Day10Direction][]int{
+	Down:  {-1, 0},
+	Up:    {1, 0},
+	Right: {0, 1},
+	Left:  {0, -1},
+}
+
+type Day10Direction string
+
+const (
+	Up    Day10Direction = "U"
+	Right Day10Direction = "R"
+	Down  Day10Direction = "D"
+	Left  Day10Direction = "L"
+)
 
 type Day10Data struct {
 	point types.Point
-	dist  int
+	path  []Day10Direction
 }
 
 func day10PrintGrids(grids [][][]Day10Cell) {
