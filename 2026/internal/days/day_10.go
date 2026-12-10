@@ -70,21 +70,49 @@ func day10Part2(path string) int {
 	return 0
 }
 
-func day10Part2Bfs(robots []types.Point, grid [][]string) {
+type Day10Part2
+
+func day10Part2Bfs(robots []types.Point, grid [][]Day10Cell) {
 	queue := dsa.NewQueue[Day10Data]()
-	queue.Enqueue(Day10Data{types.NewPoint(0, 0), []Day10Direction{}})
+	queue.Enqueue(Day10Data{types.NewPoint(0, 0), []Day10Direction{
+		Down,
+		Up,
+		Right,
+		Left,
+	}})
 
 	for queue.Size() > 0 {
 		curPath := queue.Dequeue().path
+		// Move the robots, if possible
+		robots = day10MoveRobots(robots, curPath[len(curPath)-1], grid)
 
 		// Check if all of the robots are on a shelter
 		if day10AreRobotsOnShelters(robots, grid) {
 			fmt.Println("All robots are on a shelter! took : ", len(curPath))
 		}
+
+		// We want to add every possible path we can take
+		queue.Enqueue(Day10Data{})
+
 	}
 }
 
-func day10AreRobotsOnShelters(robots []types.Point, grid [][]string) bool {
+func day10MoveRobots(robots []types.Point, nextMove Day10Direction, grid [][]Day10Cell) []types.Point {
+	newPositions := []types.Point{}
+	d := directions[nextMove]
+	for _, r := range robots {
+		p, canMove := day10FindNeighbor(r, d, grid)
+		if !canMove {
+			// Keep positions same
+			newPositions = append(newPositions, r)
+		} else {
+			newPositions = append(newPositions, p)
+		}
+	}
+	return newPositions
+}
+
+func day10AreRobotsOnShelters(robots []types.Point, grid [][]Day10Cell) bool {
 	for _, r := range robots {
 		if grid[r.Row][r.Col] != "S" {
 			return false
